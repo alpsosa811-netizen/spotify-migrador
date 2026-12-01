@@ -574,7 +574,8 @@
 
   // ---------- eventos ----------
   $('redirectShown').textContent = REDIRECT;
-  $('clientId').value = store.get('sp_client_id') || '';
+  $('clientId').value = store.get('sp_client_id') || '47e776e75bf443dba204bbe23c30a807';
+  if (!store.get('sp_client_id')) store.set('sp_client_id', $('clientId').value);
   if (!$('clientId').value) $('settings').classList.remove('hidden');
   $('clientId').addEventListener('change', e => store.set('sp_client_id', e.target.value.trim()));
   $('settingsToggle').onclick = () => $('settings').classList.toggle('hidden');
