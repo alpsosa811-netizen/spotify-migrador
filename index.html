@@ -1,0 +1,613 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Migrador de Spotify</title>
+<style>
+  :root {
+    --bg: #0d0f13; --panel: #161920; --panel2: #1d212a; --text: #e9ebef; --muted: #98a0ab;
+    --accent: #1db954; --accent-ink: #03130a; --border: #282d38; --err: #ff6b6b; --warn: #f5c451;
+  }
+  @media (prefers-color-scheme: light) {
+    :root:not([data-theme="dark"]) {
+      --bg: #f3f5f8; --panel: #fff; --panel2: #f7f8fa; --text: #191b1f; --muted: #5d636c;
+      --border: #dde1e7; --accent: #138a3d; --accent-ink: #fff;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 20px 16px 60px; }
+  header { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 18px; }
+  header h1 { font-size: 1.35rem; margin: 0; display: flex; align-items: center; gap: 10px; }
+  .dot { width: 14px; height: 14px; border-radius: 50%; background: var(--accent); display: inline-block; }
+  .linkbtn { background: none; border: none; color: var(--muted); text-decoration: underline; cursor: pointer; font: inherit; padding: 0; }
+
+  /* Stepper */
+  .steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 18px; }
+  .step { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; font-size: .88rem; color: var(--muted); }
+  .step b { display: block; font-size: .78rem; letter-spacing: .04em; text-transform: uppercase; }
+  .step.active { border-color: var(--accent); color: var(--text); }
+  .step.done { color: var(--text); }
+  .step.done b::after { content: " ✓"; color: var(--accent); }
+  @media (max-width: 640px) { .steps { grid-template-columns: repeat(2, 1fr); } }
+
+  .grid { display: grid; grid-template-columns: 300px 1fr; gap: 16px; align-items: start; }
+  @media (max-width: 820px) { .grid { grid-template-columns: 1fr; } }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 18px; margin-bottom: 16px; }
+  .card h2 { font-size: 1.05rem; margin: 0 0 12px; }
+  .card h3 { font-size: .8rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 0 0 10px; }
+
+  .acct { display: flex; gap: 12px; align-items: center; }
+  .acct img { width: 52px; height: 52px; border-radius: 50%; object-fit: cover; background: var(--panel2); flex: none; }
+  .badge { display: inline-block; font-size: .72rem; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: var(--panel2); border: 1px solid var(--border); }
+  .badge.src { color: var(--warn); border-color: var(--warn); }
+  .badge.dst { color: var(--accent); border-color: var(--accent); }
+
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; margin: 6px 0 16px; }
+  .stat { background: var(--panel2); border: 1px solid var(--border); border-radius: 10px; padding: 12px; }
+  .stat b { display: block; font-size: 1.5rem; font-variant-numeric: tabular-nums; }
+  .stat span { color: var(--muted); font-size: .85rem; }
+
+  label.f { display: block; font-weight: 600; margin-bottom: 6px; }
+  input[type=text] { width: 100%; padding: 9px 11px; border-radius: 8px; border: 1px solid var(--border);
+    background: var(--bg); color: var(--text); font: inherit; }
+  button { font: inherit; font-weight: 600; padding: 10px 18px; border-radius: 999px; border: 1px solid var(--border);
+    background: transparent; color: var(--text); cursor: pointer; }
+  button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  button.big { padding: 13px 24px; font-size: 1rem; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  .muted { color: var(--muted); font-size: .9rem; }
+  code { background: var(--bg); padding: 2px 6px; border-radius: 6px; border: 1px solid var(--border); word-break: break-all; font-size: .85rem; }
+  .checks label { display: flex; gap: 8px; align-items: center; margin: 5px 0; }
+  .alert { border: 1px solid var(--warn); color: var(--warn); border-radius: 8px; padding: 10px 12px; margin-bottom: 12px; font-size: .9rem; }
+  progress { width: 100%; height: 10px; accent-color: var(--accent); }
+  #log { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 10px; margin-top: 10px;
+    height: 200px; overflow: auto; font: 12.5px/1.45 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; }
+  .err { color: var(--err); } .warn { color: var(--warn); } .ok { color: var(--accent); }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1><span class="dot"></span> Migrador de Spotify</h1>
+    <div class="row">
+      <button class="linkbtn" id="settingsToggle">Configuración</button>
+      <button class="linkbtn" id="resetBtn">Nuevo cliente (reiniciar)</button>
+    </div>
+  </header>
+
+  <div class="steps" id="steps">
+    <div class="step" data-s="1"><b>Paso 1</b>Abrir cuenta anterior</div>
+    <div class="step" data-s="2"><b>Paso 2</b>Exportar y descargar</div>
+    <div class="step" data-s="3"><b>Paso 3</b>Abrir cuenta nueva</div>
+    <div class="step" data-s="4"><b>Paso 4</b>Importar todo</div>
+  </div>
+
+  <!-- Configuración -->
+  <section class="card hidden" id="settings">
+    <h2>Configuración (una sola vez)</h2>
+    <label class="f" for="clientId">Client ID de tu app de Spotify Developer</label>
+    <input type="text" id="clientId" placeholder="p. ej. 3f2a1b...">
+    <p class="muted">En el Dashboard de la app registra este Redirect URI exacto: <code id="redirectShown"></code></p>
+  </section>
+
+  <div class="grid">
+    <!-- Columna izquierda: cuenta y respaldo -->
+    <aside>
+      <section class="card">
+        <h3>Cuenta abierta</h3>
+        <div id="acctNone" class="muted">Ninguna cuenta conectada.</div>
+        <div id="acctYes" class="hidden">
+          <div class="acct">
+            <img id="uImg" alt="">
+            <div style="min-width:0">
+              <span class="badge" id="uRole"></span>
+              <div><b id="uName"></b></div>
+              <div class="muted" id="uMail" style="overflow-wrap:anywhere"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+      <section class="card">
+        <h3>Respaldo en memoria</h3>
+        <div id="bkNone" class="muted">Aún no hay respaldo.</div>
+        <div id="bkYes" class="hidden">
+          <div><b id="bkOwner"></b></div>
+          <div class="muted" id="bkInfo"></div>
+          <div class="row" style="margin-top:10px">
+            <button id="bkDownload">Descargar archivo otra vez</button>
+          </div>
+        </div>
+        <div style="margin-top:12px">
+          <label class="f" for="fileIn" style="font-weight:400" >Cargar archivo .json manualmente</label>
+          <input type="file" id="fileIn" accept="application/json,.json">
+        </div>
+      </section>
+    </aside>
+
+    <!-- Columna derecha: panel del paso actual -->
+    <main>
+      <!-- Paso 1 -->
+      <section class="card panel" data-panel="1">
+        <h2>Abrir la cuenta ANTERIOR del cliente</h2>
+        <p class="muted">Se abrirá la pantalla oficial de Spotify. El cliente ingresa con la cuenta de la que queremos sacar la música.</p>
+        <button class="primary big" id="loginSrc">Abrir cuenta de Spotify (anterior)</button>
+      </section>
+
+      <!-- Paso 2 -->
+      <section class="card panel" data-panel="2">
+        <h2>Biblioteca de la cuenta anterior</h2>
+        <div class="stats" id="srcStats"></div>
+        <div class="checks">
+          <label><input type="checkbox" id="exLiked" checked> Canciones guardadas (“Tus me gusta”)</label>
+          <label><input type="checkbox" id="exPlaylists" checked> Playlists creadas por el cliente</label>
+          <label><input type="checkbox" id="exFollowedPl"> Playlists de otros que sigue (se copian)</label>
+          <label><input type="checkbox" id="exAlbums" checked> Álbumes guardados</label>
+          <label><input type="checkbox" id="exArtists" checked> Artistas seguidos</label>
+        </div>
+        <div class="row" style="margin-top:14px">
+          <button class="primary big" id="exportBtn">Exportar todo y descargar</button>
+          <button id="toStep3" class="hidden">Siguiente: cerrar esta cuenta →</button>
+        </div>
+      </section>
+
+      <!-- Paso 3 -->
+      <section class="card panel" data-panel="3">
+        <h2>Cerrar la cuenta anterior y abrir la NUEVA</h2>
+        <p class="muted">El respaldo ya está guardado. Al pulsar el botón se cierra la sesión anterior y Spotify pedirá ingresar de nuevo: el cliente entra con su cuenta <b>nueva</b>.</p>
+        <p class="muted">Si Spotify entra solo con la cuenta anterior, pulsa “Cambiar de cuenta” / “¿No eres tú?” en la pantalla de Spotify.</p>
+        <button class="primary big" id="switchBtn">Cerrar sesión y abrir cuenta nueva</button>
+      </section>
+
+      <!-- Paso 4 -->
+      <section class="card panel" data-panel="4">
+        <h2>Importar en la cuenta NUEVA</h2>
+        <div id="sameWarn" class="alert hidden">Atención: la cuenta abierta es la misma de la que se sacó el respaldo. Usa “Cambiar de cuenta”.</div>
+        <div class="stats" id="bkStats"></div>
+        <div class="checks">
+          <label><input type="checkbox" id="imLiked" checked> Canciones guardadas (mismo orden)</label>
+          <label><input type="checkbox" id="imPlaylists" checked> Recrear playlists</label>
+          <label><input type="checkbox" id="imAlbums" checked> Álbumes guardados</label>
+          <label><input type="checkbox" id="imArtists" checked> Seguir artistas</label>
+          <label><input type="checkbox" id="imPrivate"> Crear todas las playlists como privadas</label>
+        </div>
+        <div class="row" style="margin-top:14px">
+          <button class="primary big" id="importBtn">Importar todo</button>
+          <button id="switchAgain">Cambiar de cuenta</button>
+        </div>
+      </section>
+
+      <!-- Terminado -->
+      <section class="card panel" data-panel="5">
+        <h2>¡Migración terminada!</h2>
+        <div class="stats" id="doneStats"></div>
+        <p class="muted">Revisa el registro de abajo por si alguna canción no se pudo agregar.</p>
+        <button class="primary" id="finishBtn">Empezar con otro cliente</button>
+      </section>
+
+      <section class="card">
+        <h3>Progreso</h3>
+        <progress id="prog" value="0" max="1"></progress>
+        <div class="muted" id="progText">En espera.</div>
+        <div id="log"></div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<script>
+(() => {
+  const API = 'https://api.spotify.com/v1';
+  const SCOPES = [
+    'user-read-private', 'user-read-email',
+    'user-library-read', 'user-library-modify',
+    'playlist-read-private', 'playlist-read-collaborative',
+    'playlist-modify-private', 'playlist-modify-public',
+    'user-follow-read', 'user-follow-modify'
+  ].join(' ');
+  const REDIRECT = location.origin + location.pathname;
+  const $ = id => document.getElementById(id);
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const fmt = n => Number(n || 0).toLocaleString('es');
+
+  // ---------- almacenamiento ----------
+  const store = {
+    get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+    set(k, v) { try { localStorage.setItem(k, v); } catch {} },
+    del(k) { try { localStorage.removeItem(k); } catch {} },
+  };
+  // IndexedDB para el respaldo (puede pesar varios MB)
+  const idb = {
+    open() {
+      return new Promise((res, rej) => {
+        const r = indexedDB.open('spotify-migrador', 1);
+        r.onupgradeneeded = () => r.result.createObjectStore('kv');
+        r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+      });
+    },
+    async get(k) {
+      try { const db = await this.open();
+        return await new Promise(res => { const q = db.transaction('kv').objectStore('kv').get(k);
+          q.onsuccess = () => res(q.result ?? null); q.onerror = () => res(null); });
+      } catch { return null; }
+    },
+    async set(k, v) {
+      try { const db = await this.open();
+        await new Promise(res => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, k);
+          t.oncomplete = res; t.onerror = res; });
+      } catch {}
+    },
+    async del(k) {
+      try { const db = await this.open();
+        await new Promise(res => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').delete(k);
+          t.oncomplete = res; t.onerror = res; });
+      } catch {}
+    }
+  };
+
+  // ---------- log / progreso ----------
+  function log(msg, cls = '') {
+    const line = document.createElement('div');
+    if (cls) line.className = cls;
+    line.textContent = `[${new Date().toLocaleTimeString()}] ${msg}`;
+    $('log').appendChild(line); $('log').scrollTop = $('log').scrollHeight;
+  }
+  function progress(done, total, text) {
+    $('prog').max = Math.max(total, 1); $('prog').value = done;
+    if (text) $('progText').textContent = text;
+  }
+  function statCards(el, pairs) {
+    el.innerHTML = '';
+    for (const [label, val] of pairs) {
+      const d = document.createElement('div'); d.className = 'stat';
+      const b = document.createElement('b'); b.textContent = val;
+      const s = document.createElement('span'); s.textContent = label;
+      d.append(b, s); el.appendChild(d);
+    }
+  }
+
+  // ---------- OAuth PKCE ----------
+  function randStr(len = 64) {
+    const c = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+    return Array.from(crypto.getRandomValues(new Uint8Array(len)), x => c[x % c.length]).join('');
+  }
+  async function challenge(v) {
+    const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(v));
+    return btoa(String.fromCharCode(...new Uint8Array(h))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+  async function login() {
+    const clientId = ($('clientId').value || '').trim();
+    if (!clientId) { $('settings').classList.remove('hidden'); alert('Primero pega tu Client ID en Configuración.'); return; }
+    store.set('sp_client_id', clientId);
+    const verifier = randStr(64), state = randStr(16);
+    store.set('sp_verifier', verifier); store.set('sp_state', state);
+    location.href = 'https://accounts.spotify.com/authorize?' + new URLSearchParams({
+      client_id: clientId, response_type: 'code', redirect_uri: REDIRECT,
+      code_challenge_method: 'S256', code_challenge: await challenge(verifier),
+      scope: SCOPES, state, show_dialog: 'true'
+    });
+  }
+  async function tokenRequest(body) {
+    const r = await fetch('https://accounts.spotify.com/api/token', {
+      method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(body)
+    });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error_description || j.error || 'Error de token');
+    store.set('sp_access', j.access_token);
+    if (j.refresh_token) store.set('sp_refresh', j.refresh_token);
+    store.set('sp_expires', String(Date.now() + (j.expires_in - 60) * 1000));
+  }
+  async function handleCallback() {
+    const q = new URLSearchParams(location.search);
+    if (!q.has('code') && !q.has('error')) return;
+    history.replaceState({}, '', REDIRECT);
+    if (q.get('error')) { log('Spotify rechazó el acceso: ' + q.get('error'), 'err'); return; }
+    if (q.get('state') !== store.get('sp_state')) { log('Estado OAuth inválido, vuelve a intentar.', 'err'); return; }
+    await tokenRequest({ grant_type: 'authorization_code', code: q.get('code'), redirect_uri: REDIRECT,
+      client_id: store.get('sp_client_id'), code_verifier: store.get('sp_verifier') });
+    store.del('sp_verifier'); store.del('sp_state');
+  }
+  async function getToken() {
+    if (Date.now() < Number(store.get('sp_expires') || 0)) return store.get('sp_access');
+    const rt = store.get('sp_refresh');
+    if (!rt) throw new Error('Sesión expirada; vuelve a abrir la cuenta.');
+    await tokenRequest({ grant_type: 'refresh_token', refresh_token: rt, client_id: store.get('sp_client_id') });
+    return store.get('sp_access');
+  }
+  function clearTokens() { ['sp_access', 'sp_refresh', 'sp_expires'].forEach(store.del); me = null; }
+
+  // Cierra la sesión de Spotify en el navegador (ventana emergente) y luego abre el login para la cuenta nueva.
+  async function switchAccount() {
+    clearTokens();
+    store.set('phase', 'destino');
+    const w = window.open('https://accounts.spotify.com/logout', 'splogout', 'width=480,height=600');
+    log('Cerrando la sesión anterior de Spotify…');
+    await sleep(2500);
+    try { w && w.close(); } catch {}
+    await login();
+  }
+
+  // ---------- API con reintentos ----------
+  async function api(path, { method = 'GET', body, allow404 = false } = {}) {
+    const url = path.startsWith('http') ? path : API + path;
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const r = await fetch(url, { method,
+        headers: { Authorization: 'Bearer ' + await getToken(), ...(body ? { 'Content-Type': 'application/json' } : {}) },
+        body: body ? JSON.stringify(body) : undefined });
+      if (r.status === 429) {
+        const wait = (Number(r.headers.get('Retry-After')) || 2) + 1;
+        log(`Límite de Spotify alcanzado, esperando ${wait}s…`, 'warn'); await sleep(wait * 1000); continue;
+      }
+      if (r.status >= 500) { await sleep(1500 * (attempt + 1)); continue; }
+      if (r.status === 401 && attempt === 0) { store.set('sp_expires', '0'); continue; }
+      if (r.status === 204 || r.status === 202) return null;
+      const text = await r.text();
+      let data = null; try { data = text ? JSON.parse(text) : null; } catch { data = text; }
+      if (!r.ok) {
+        if (allow404 && (r.status === 404 || r.status === 405)) return { __missing: true };
+        const e = new Error(`${method} ${url.replace(API, '')} → ${r.status} ${data?.error?.message || r.statusText}`);
+        e.status = r.status; throw e;
+      }
+      return data;
+    }
+    throw new Error('Demasiados reintentos: ' + path);
+  }
+  async function paged(path, pick = d => d, onPage) {
+    const out = []; let next = path;
+    while (next) { const d = pick(await api(next)); out.push(...(d.items || [])); onPage?.(out.length, d.total); next = d.next; }
+    return out;
+  }
+  const totalOf = async (path, pick = d => d) => { try { return pick(await api(path)).total ?? 0; } catch { return '—'; } };
+  // Spotify renombró /tracks → /items en playlists; probamos ambos.
+  async function playlistItemsPath(id) {
+    const t = await api(`/playlists/${id}/items?limit=1`, { allow404: true });
+    return t?.__missing ? `/playlists/${id}/tracks` : `/playlists/${id}/items`;
+  }
+
+  // ---------- estado / render ----------
+  let me = null, backup = null, lastImport = null;
+  const phase = () => store.get('phase') || 'origen';
+
+  function currentStep() {
+    if (lastImport) return 5;
+    if (phase() === 'origen') return me ? 2 : 1;
+    return me ? 4 : 3;
+  }
+  function render() {
+    const s = currentStep();
+    document.querySelectorAll('.step').forEach(el => {
+      const n = +el.dataset.s; el.classList.toggle('active', n === s); el.classList.toggle('done', n < s);
+    });
+    document.querySelectorAll('.panel').forEach(p => p.classList.toggle('hidden', +p.dataset.panel !== s));
+
+    $('acctNone').classList.toggle('hidden', !!me); $('acctYes').classList.toggle('hidden', !me);
+    if (me) {
+      $('uName').textContent = me.display_name || me.id;
+      $('uMail').textContent = me.email || me.id;
+      $('uImg').src = me.images?.[0]?.url || '';
+      const src = phase() === 'origen';
+      $('uRole').textContent = src ? 'CUENTA ANTERIOR' : 'CUENTA NUEVA';
+      $('uRole').className = 'badge ' + (src ? 'src' : 'dst');
+    }
+
+    $('bkNone').classList.toggle('hidden', !!backup); $('bkYes').classList.toggle('hidden', !backup);
+    $('toStep3').classList.toggle('hidden', !backup);
+    if (backup) {
+      $('bkOwner').textContent = backup.source_user?.name || backup.source_user?.id;
+      const plT = backup.playlists.reduce((n, p) => n + p.tracks.length, 0);
+      $('bkInfo').textContent = `${fmt(backup.liked_tracks.length)} guardadas · ${fmt(backup.playlists.length)} playlists · ${backup.exported_at.slice(0, 10)}`;
+      statCards($('bkStats'), [['Canciones guardadas', fmt(backup.liked_tracks.length)], ['Playlists', fmt(backup.playlists.length)],
+        ['Canciones en playlists', fmt(plT)], ['Álbumes', fmt(backup.albums.length)], ['Artistas', fmt(backup.artists.length)]]);
+    }
+    $('importBtn').disabled = !backup || !me;
+    $('sameWarn').classList.toggle('hidden', !(me && backup && me.id === backup.source_user?.id));
+  }
+
+  async function loadMe() {
+    try { me = await api('/me'); } catch (e) { me = null; log(e.message, 'err'); }
+  }
+  async function loadSourceStats() {
+    statCards($('srcStats'), [['Canciones guardadas', '…'], ['Playlists', '…'], ['Álbumes', '…'], ['Artistas', '…']]);
+    const [liked, pls, albums, artists] = await Promise.all([
+      totalOf('/me/tracks?limit=1'), totalOf('/me/playlists?limit=1'),
+      totalOf('/me/albums?limit=1'), totalOf('/me/following?type=artist&limit=1', d => d.artists)
+    ]);
+    statCards($('srcStats'), [['Canciones guardadas', fmt(liked)], ['Playlists', fmt(pls)], ['Álbumes', fmt(albums)], ['Artistas', fmt(artists)]]);
+  }
+
+  // ---------- EXPORTAR ----------
+  function slimTrack(t) {
+    if (!t || !t.uri) return null;
+    return { uri: t.uri, name: t.name, type: t.type,
+      artists: (t.artists || (t.show ? [t.show] : [])).map(a => a.name).join(', '),
+      album: t.album?.name || '', isrc: t.external_ids?.isrc || null, is_local: !!t.is_local };
+  }
+  function downloadBackup() {
+    const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    const safe = String(backup.source_user?.name || backup.source_user?.id).replace(/[^\w-]+/g, '_');
+    a.href = URL.createObjectURL(blob);
+    a.download = `spotify-backup_${safe}_${backup.exported_at.slice(0, 10)}.json`;
+    a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  }
+  async function doExport() {
+    const btn = $('exportBtn'); btn.disabled = true;
+    try {
+      const data = { format: 'spotify-migrador', version: 1, exported_at: new Date().toISOString(),
+        source_user: { id: me.id, name: me.display_name }, liked_tracks: [], playlists: [], albums: [], artists: [] };
+
+      if ($('exLiked').checked) {
+        const items = await paged('/me/tracks?limit=50', d => d, (n, t) => progress(n, t, `Leyendo canciones guardadas ${fmt(n)}/${fmt(t)}`));
+        data.liked_tracks = items.map(i => { const t = slimTrack(i.track); return t && { added_at: i.added_at, ...t }; }).filter(Boolean);
+        log(`Canciones guardadas: ${fmt(data.liked_tracks.length)}`, 'ok');
+      }
+      if ($('exPlaylists').checked || $('exFollowedPl').checked) {
+        progress(0, 1, 'Leyendo playlists…');
+        const pls = (await paged('/me/playlists?limit=50')).filter(Boolean);
+        const chosen = pls.filter(p => { const own = p.owner?.id === me.id;
+          return (own && $('exPlaylists').checked) || (!own && $('exFollowedPl').checked); });
+        log(`Playlists a exportar: ${chosen.length} de ${pls.length}`);
+        for (let i = 0; i < chosen.length; i++) {
+          const p = chosen[i];
+          progress(i, chosen.length, `Playlist ${i + 1}/${chosen.length}: ${p.name}`);
+          try {
+            const items = await paged(`${await playlistItemsPath(p.id)}?limit=100`);
+            const tracks = items.map(it => slimTrack(it.item || it.track)).filter(Boolean);
+            data.playlists.push({ name: p.name, description: p.description || '', public: !!p.public,
+              collaborative: !!p.collaborative, owned: p.owner?.id === me.id,
+              owner: p.owner?.display_name || p.owner?.id, image: p.images?.[0]?.url || null, tracks });
+            log(`  ✓ ${p.name} (${tracks.length})`);
+          } catch (e) { log(`  ✗ ${p.name}: ${e.message}`, 'err'); }
+        }
+      }
+      if ($('exAlbums').checked) {
+        const items = await paged('/me/albums?limit=50', d => d, (n, t) => progress(n, t, `Leyendo álbumes ${n}/${t}`));
+        data.albums = items.map(i => ({ added_at: i.added_at, uri: i.album.uri, id: i.album.id,
+          name: i.album.name, artists: i.album.artists.map(a => a.name).join(', ') }));
+        log(`Álbumes: ${fmt(data.albums.length)}`, 'ok');
+      }
+      if ($('exArtists').checked) {
+        const items = await paged('/me/following?type=artist&limit=50', d => d.artists, (n, t) => progress(n, t, `Leyendo artistas ${n}/${t}`));
+        data.artists = items.map(a => ({ uri: a.uri, id: a.id, name: a.name }));
+        log(`Artistas: ${fmt(data.artists.length)}`, 'ok');
+      }
+
+      backup = data;
+      await idb.set('backup', data);
+      downloadBackup();
+      progress(1, 1, 'Exportación terminada. Archivo descargado y guardado en esta página.');
+      log('Exportación completa ✔ — ahora pulsa “Siguiente: cerrar esta cuenta”.', 'ok');
+    } catch (e) { log(e.message, 'err'); progress(0, 1, 'Error en la exportación.'); }
+    finally { btn.disabled = false; render(); }
+  }
+
+  // ---------- IMPORTAR ----------
+  const chunk = (arr, n) => Array.from({ length: Math.ceil(arr.length / n) }, (_, i) => arr.slice(i * n, i * n + n));
+  const idOf = uri => uri.split(':').pop();
+  // Endpoint unificado /me/library; si no existe, los clásicos (/me/tracks, /me/albums).
+  async function saveToLibrary(uris, legacy) {
+    const r = await api(`/me/library?uris=${encodeURIComponent(uris.join(','))}`, { method: 'PUT', allow404: true });
+    if (r?.__missing) await api(`${legacy}?ids=${uris.map(idOf).join(',')}`, { method: 'PUT' });
+  }
+  async function createPlaylist(p, priv) {
+    const body = { name: p.name, description: (p.description || '').replace(/<[^>]+>/g, '').slice(0, 300), public: priv ? false : p.public };
+    let r = await api('/me/playlists', { method: 'POST', body, allow404: true });
+    if (r?.__missing) r = await api(`/users/${encodeURIComponent(me.id)}/playlists`, { method: 'POST', body });
+    return r;
+  }
+  async function doImport() {
+    if (!backup || !me) return;
+    if (me.id === backup.source_user?.id && !confirm('La cuenta abierta es la MISMA del respaldo. ¿Importar de todos modos?')) return;
+    if (!confirm(`Se cargará todo en la cuenta “${me.display_name || me.id}”. ¿Continuar?`)) return;
+    const btn = $('importBtn'); btn.disabled = true;
+    const st = { liked: 0, playlists: 0, plTracks: 0, albums: 0, artists: 0, skipped: 0, failed: 0 };
+    try {
+      if ($('imPlaylists').checked) {
+        const pls = backup.playlists;
+        for (let i = 0; i < pls.length; i++) {
+          const p = pls[i];
+          progress(i, pls.length, `Creando playlist ${i + 1}/${pls.length}: ${p.name}`);
+          try {
+            const created = await createPlaylist(p, $('imPrivate').checked);
+            const base = await playlistItemsPath(created.id);
+            const uris = p.tracks.filter(t => !t.is_local && !t.uri.startsWith('spotify:local')).map(t => t.uri);
+            st.skipped += p.tracks.length - uris.length;
+            for (const c of chunk(uris, 100)) {
+              try { await api(base, { method: 'POST', body: { uris: c } }); st.plTracks += c.length; }
+              catch (e) { st.failed += c.length; log(`  ! ${p.name}: ${e.message}`, 'warn'); }
+            }
+            st.playlists++; log(`  ✓ ${p.name} (${uris.length})`);
+          } catch (e) { log(`  ✗ ${p.name}: ${e.message}`, 'err'); }
+        }
+      }
+      if ($('imLiked').checked && backup.liked_tracks.length) {
+        // De la más antigua a la más reciente, para que el orden final sea igual al original.
+        const uris = backup.liked_tracks.filter(t => !t.is_local && t.type !== 'episode').map(t => t.uri).reverse();
+        const batches = chunk(uris, 40);
+        for (let i = 0; i < batches.length; i++) {
+          progress(i, batches.length, `Guardando canciones ${fmt(Math.min((i + 1) * 40, uris.length))}/${fmt(uris.length)}`);
+          const b = batches[i].slice().reverse();
+          try { await saveToLibrary(b, '/me/tracks'); st.liked += b.length; }
+          catch (e) { st.failed += b.length; log('  ! ' + e.message, 'warn'); }
+          await sleep(350);
+        }
+        log(`Canciones guardadas: ${fmt(st.liked)}`, 'ok');
+      }
+      if ($('imAlbums').checked && backup.albums.length) {
+        progress(0, 1, 'Guardando álbumes…');
+        for (const c of chunk(backup.albums.map(a => a.uri).reverse(), 20)) {
+          try { await saveToLibrary(c, '/me/albums'); st.albums += c.length; }
+          catch (e) { st.failed += c.length; log('  ! ' + e.message, 'warn'); }
+        }
+        log(`Álbumes: ${fmt(st.albums)}`, 'ok');
+      }
+      if ($('imArtists').checked && backup.artists.length) {
+        progress(0, 1, 'Siguiendo artistas…');
+        for (const c of chunk(backup.artists.map(a => a.id), 50)) {
+          try { await api(`/me/following?type=artist&ids=${c.join(',')}`, { method: 'PUT' }); st.artists += c.length; }
+          catch (e) { st.failed += c.length; log('  ! ' + e.message, 'warn'); }
+        }
+        log(`Artistas: ${fmt(st.artists)}`, 'ok');
+      }
+      progress(1, 1, 'Importación terminada.');
+      log(`RESUMEN → playlists ${st.playlists}, canciones en playlists ${st.plTracks}, guardadas ${st.liked}, ` +
+          `álbumes ${st.albums}, artistas ${st.artists}, locales omitidas ${st.skipped}, fallidas ${st.failed}`, 'ok');
+      lastImport = st;
+      statCards($('doneStats'), [['Playlists creadas', fmt(st.playlists)], ['Canciones en playlists', fmt(st.plTracks)],
+        ['Canciones guardadas', fmt(st.liked)], ['Álbumes', fmt(st.albums)], ['Artistas', fmt(st.artists)], ['Fallidas', fmt(st.failed)]]);
+    } catch (e) { log(e.message, 'err'); progress(0, 1, 'Error en la importación.'); }
+    finally { btn.disabled = false; render(); }
+  }
+
+  // Reinicia todo para atender a otro cliente
+  async function resetAll(ask = true) {
+    if (ask && !confirm('Esto borra la sesión y el respaldo guardado en esta página. ¿Continuar?')) return;
+    clearTokens(); backup = null; lastImport = null;
+    await idb.del('backup'); store.set('phase', 'origen');
+    $('fileIn').value = ''; $('log').innerHTML = ''; progress(0, 1, 'En espera.');
+    render();
+  }
+
+  // ---------- eventos ----------
+  $('redirectShown').textContent = REDIRECT;
+  $('clientId').value = store.get('sp_client_id') || '';
+  if (!$('clientId').value) $('settings').classList.remove('hidden');
+  $('clientId').addEventListener('change', e => store.set('sp_client_id', e.target.value.trim()));
+  $('settingsToggle').onclick = () => $('settings').classList.toggle('hidden');
+  $('resetBtn').onclick = () => resetAll(true);
+  $('finishBtn').onclick = () => resetAll(false);
+  $('loginSrc').onclick = () => { store.set('phase', 'origen'); login(); };
+  $('exportBtn').onclick = doExport;
+  $('toStep3').onclick = () => { clearTokens(); store.set('phase', 'destino'); render(); };
+  $('switchBtn').onclick = switchAccount;
+  $('switchAgain').onclick = switchAccount;
+  $('importBtn').onclick = doImport;
+  $('bkDownload').onclick = downloadBackup;
+  $('fileIn').addEventListener('change', async ev => {
+    const f = ev.target.files[0]; if (!f) return;
+    try {
+      const d = JSON.parse(await f.text());
+      if (d.format !== 'spotify-migrador') throw new Error('Este archivo no fue creado por el migrador.');
+      backup = d; await idb.set('backup', d);
+      log(`Archivo cargado: respaldo de “${d.source_user?.name || d.source_user?.id}”`, 'ok');
+    } catch (e) { log('Archivo inválido: ' + e.message, 'err'); }
+    render();
+  });
+
+  // ---------- arranque ----------
+  (async () => {
+    backup = await idb.get('backup');
+    try { await handleCallback(); } catch (e) { log(e.message, 'err'); }
+    if (store.get('sp_refresh')) await loadMe();
+    render();
+    if (me && phase() === 'origen') loadSourceStats();
+    if (me) log(`Cuenta abierta: ${me.display_name || me.id} (${phase() === 'origen' ? 'anterior' : 'nueva'})`, 'ok');
+  })();
+})();
+</script>
+</body>
+</html>
