@@ -349,7 +349,8 @@
       let data = null; try { data = text ? JSON.parse(text) : null; } catch { data = text; }
       if (!r.ok) {
         if (allow404 && (r.status === 404 || r.status === 405)) return { __missing: true };
-        const e = new Error(`${method} ${url.replace(API, '')} → ${r.status} ${data?.error?.message || r.statusText}`);
+        const detail = data?.error?.message || (typeof data === 'string' ? data.slice(0, 300) : '') || r.statusText;
+        const e = new Error(`${method} ${url.replace(API, '')} → ${r.status} ${detail}`);
         e.status = r.status; throw e;
       }
       return data;
@@ -408,7 +409,16 @@
   }
 
   async function loadMe() {
-    try { me = await api('/me'); } catch (e) { me = null; log(e.message, 'err'); }
+    try { me = await api('/me'); }
+    catch (e) {
+      me = null; log(e.message, 'err');
+      if (e.status === 403) {
+        log('Spotify bloqueó esta cuenta. Revisa: (1) que el correo EXACTO de esta cuenta esté en ' +
+            'Developer Dashboard → tu app → User Management; (2) que la cuenta dueña de la app tenga Premium. ' +
+            'Luego vuelve a pulsar “Abrir cuenta”.', 'warn');
+        clearTokens();
+      }
+    }
   }
   async function loadSourceStats() {
     statCards($('srcStats'), [['Canciones guardadas', '…'], ['Playlists', '…'], ['Álbumes', '…'], ['Artistas', '…']]);
