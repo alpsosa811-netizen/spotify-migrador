@@ -584,7 +584,10 @@
 
   // ---------- eventos ----------
   $('redirectShown').textContent = REDIRECT;
-  $('clientId').value = store.get('sp_client_id') || '47e776e75bf443dba204bbe23c30a807';
+  const DEFAULT_CLIENT_ID = 'ee18c4addeca4da7b889a5279e71d1c7';
+  // Reemplaza el Client ID antiguo si quedó guardado en este navegador.
+  if (store.get('sp_client_id') === '47e776e75bf443dba204bbe23c30a807') { store.del('sp_client_id'); clearTokens(); }
+  $('clientId').value = store.get('sp_client_id') || DEFAULT_CLIENT_ID;
   if (!store.get('sp_client_id')) store.set('sp_client_id', $('clientId').value);
   if (!$('clientId').value) $('settings').classList.remove('hidden');
   $('clientId').addEventListener('change', e => store.set('sp_client_id', e.target.value.trim()));
